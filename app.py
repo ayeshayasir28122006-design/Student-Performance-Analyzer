@@ -5,13 +5,10 @@ import plotly.express as px
 
 from student_analysis import (
     load_data,
-    save_data,
-    create_student,
+    insert_student,
     get_statistics,
     export_excel
 )
-
-# ---------- PAGE SETTINGS ----------
 
 st.set_page_config(
     page_title="Student Performance Analyzer",
@@ -20,8 +17,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# ---------- DESIGN ----------
-
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
@@ -29,43 +24,33 @@ st.markdown("""
 html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
 }
-
 .stApp {
     background: #FFFFFF;
     color: #252525;
 }
-
-/* Sidebar */
 [data-testid="stSidebar"] {
     background: #252B33;
 }
-
 [data-testid="stSidebar"] * {
     color: #F3F0EA !important;
 }
-
-/* Headings */
 .main-title {
     color: #542B3A;
     font-size: 34px;
     font-weight: 700;
     margin-bottom: 4px;
 }
-
 .subtitle {
     color: #34495E;
     font-size: 14px;
     margin-bottom: 28px;
 }
-
 .section-title {
     color: #542B3A;
     font-size: 22px;
     font-weight: 700;
     margin: 22px 0 12px 0;
 }
-
-/* Metric cards */
 .metric-card {
     background: #FFFFFF;
     border: 1px solid #DED9D1;
@@ -74,27 +59,22 @@ html, body, [class*="css"] {
     border-radius: 7px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.04);
 }
-
 .metric-label {
     color: #34495E;
     font-size: 13px;
 }
-
 .metric-value {
     color: #252525;
     font-size: 27px;
     font-weight: 700;
     margin-top: 5px;
 }
-
-/* Input fields */
 .stTextInput label,
 .stNumberInput label,
 .stSelectbox label {
     color: #252525 !important;
     font-weight: 600 !important;
 }
-
 .stTextInput input,
 .stNumberInput input {
     background-color: #FFFFFF !important;
@@ -102,34 +82,26 @@ html, body, [class*="css"] {
     border: 1px solid #68717C !important;
     -webkit-text-fill-color: #252525 !important;
 }
-
 .stTextInput input::placeholder {
     color: #555555 !important;
     opacity: 1 !important;
 }
-
 .stSelectbox div[data-baseweb="select"] > div {
     background-color: #FFFFFF !important;
     border: 1px solid #68717C !important;
 }
-
 .stSelectbox div[data-baseweb="select"] * {
     color: #252525 !important;
 }
-
-/* Dropdown menu */
 div[data-baseweb="popover"],
 div[data-baseweb="popover"] ul,
 div[data-baseweb="popover"] li {
     background-color: #FFFFFF !important;
     color: #252525 !important;
 }
-
 div[data-baseweb="popover"] li:hover {
     background-color: #EAE6E2 !important;
 }
-
-/* Buttons */
 .stButton button,
 .stFormSubmitButton button {
     background: #542B3A !important;
@@ -137,26 +109,20 @@ div[data-baseweb="popover"] li:hover {
     border-radius: 5px;
     border: none;
 }
-
 .stButton button:hover,
 .stFormSubmitButton button:hover {
     background: #704052 !important;
     color: #FFFFFF !important;
 }
-
-/* Tables */
 div[data-testid="stDataFrame"] {
     border: 1px solid #DED9D1;
     border-radius: 7px;
 }
-
-/* General text */
 .stApp p,
 .stApp span,
 .stApp label {
     color: inherit;
 }
-
 hr {
     border-color: #DED9D1;
 }
@@ -164,9 +130,15 @@ hr {
 """, unsafe_allow_html=True)
 
 
-# ---------- DATA ----------
+# ---------- DATABASE ----------
 
-df = load_data()
+try:
+    df = load_data()
+except Exception as error:
+    st.error(f"Database error: {error}")
+    st.stop()
+
+# ---------- SESSION STATE ----------
 
 if "page" not in st.session_state:
     st.session_state.page = "Overview"
@@ -191,7 +163,6 @@ def page_header(title, description):
         f'<div class="main-title">{title}</div>',
         unsafe_allow_html=True
     )
-
     st.markdown(
         f'<div class="subtitle">{description}</div>',
         unsafe_allow_html=True
@@ -246,13 +217,13 @@ with st.sidebar:
         "Reports & Exports"
     ]
 
-    for page in pages:
+    for page_name in pages:
         if st.button(
-            page,
-            key="nav_" + page,
+            page_name,
+            key="nav_" + page_name,
             use_container_width=True
         ):
-            st.session_state.page = page
+            st.session_state.page = page_name
 
     st.divider()
     st.caption("STUDENT PERFORMANCE ANALYZER")
@@ -260,7 +231,12 @@ with st.sidebar:
 
 
 page = st.session_state.page
-df = load_data()
+
+try:
+    df = load_data()
+except Exception:
+    st.error("Unable to retrieve student records from Supabase.")
+    st.stop()
 
 
 # ---------- OVERVIEW ----------
@@ -282,13 +258,10 @@ if page == "Overview":
 
         with c1:
             metric_card("TOTAL STUDENTS", stats["total_students"])
-
         with c2:
             metric_card("CLASS AVERAGE", f'{stats["average"]:.2f}%')
-
         with c3:
             metric_card("PASSED STUDENTS", stats["passed"])
-
         with c4:
             metric_card("FAILED STUDENTS", stats["failed"])
 
@@ -318,11 +291,11 @@ if page == "Overview":
                 text_auto=".1f",
                 color_discrete_sequence=["#542B3A"]
             )
-
             fig.update_layout(yaxis_range=[0, 100])
-            fig = style_chart(fig)
-
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(
+                style_chart(fig),
+                use_container_width=True
+            )
 
         with right:
             st.subheader("Pass and Fail Distribution")
@@ -341,12 +314,10 @@ if page == "Overview":
                     "Fail": "#8A4B20"
                 }
             )
-
             fig.update_layout(
                 paper_bgcolor="#FFFFFF",
                 font=dict(color="#252525", size=14)
             )
-
             st.plotly_chart(fig, use_container_width=True)
 
         st.markdown(
@@ -370,7 +341,7 @@ elif page == "Student Directory":
 
     page_header(
         "Student Directory",
-        "Browse, search, filter and manage academic records."
+        "Browse, search and filter academic records."
     )
 
     if df.empty:
@@ -384,13 +355,10 @@ elif page == "Student Directory":
         if search:
             filtered = filtered[
                 filtered["name"].astype(str).str.contains(
-                    search,
-                    case=False,
-                    na=False
+                    search, case=False, na=False
                 ) |
                 filtered["student_id"].astype(str).str.contains(
-                    search,
-                    na=False
+                    search, na=False
                 )
             ]
 
@@ -412,20 +380,6 @@ elif page == "Student Directory":
             hide_index=True
         )
 
-        if not filtered.empty:
-            st.markdown("### Delete a Student Record")
-
-            selected_id = st.selectbox(
-                "Select student ID",
-                filtered["student_id"].tolist()
-            )
-
-            if st.button("Delete Selected Student"):
-                updated = df[df["student_id"] != selected_id]
-                save_data(updated)
-                st.success("Student record deleted.")
-                st.rerun()
-
 
 # ---------- ADD STUDENT ----------
 
@@ -436,8 +390,6 @@ elif page == "Add Student":
         "Enter a new student's information and examination marks."
     )
 
-    # Reset fields only after a successful save.
-    # Duplicate-name errors leave the entered values untouched.
     if st.session_state.get("reset_add_student_form", False):
         st.session_state["add_student_name"] = ""
         st.session_state["add_student_english"] = 0
@@ -445,7 +397,6 @@ elif page == "Add Student":
         st.session_state["add_student_math"] = 0
         st.session_state["reset_add_student_form"] = False
 
-    # Show the success message once after the form has been cleared.
     if st.session_state.get("student_added_message"):
         st.success(st.session_state.pop("student_added_message"))
 
@@ -495,43 +446,40 @@ elif page == "Add Student":
             st.error("Please enter the student's name.")
 
         else:
-            current = load_data()
+            try:
+                current = load_data()
 
-            # Keep duplicate-name checking (case-insensitive).
-            duplicate_exists = (
-                not current.empty and
-                current["name"].astype(str).str.strip().str.casefold().eq(
-                    name.strip().casefold()
-                ).any()
-            )
-
-            if duplicate_exists:
-                st.error("A student with this name already exists.")
-
-            else:
-                new_student = create_student(
-                    name.strip(),
-                    english,
-                    computer,
-                    math
+                duplicate_exists = (
+                    not current.empty and
+                    current["name"].astype(str).str.strip().str.casefold().eq(
+                        name.strip().casefold()
+                    ).any()
                 )
 
-                current = pd.concat(
-                    [current, pd.DataFrame([new_student])],
-                    ignore_index=True
+                if duplicate_exists:
+                    st.error("A student with this name already exists.")
+
+                else:
+                    new_student = insert_student(
+                        name.strip(),
+                        int(english),
+                        int(computer),
+                        int(math)
+                    )
+
+                    st.session_state["student_added_message"] = (
+                        f"Student record successfully added for "
+                        f"{name.strip()}! Grade: {new_student['grade']}."
+                    )
+
+                    st.session_state["reset_add_student_form"] = True
+                    st.rerun()
+
+            except Exception as error:
+                st.error(
+                    "Could not save this student. Please check the database "
+                    "connection and try again."
                 )
-
-                save_data(current)
-
-                # Save a message and request a clean form on the next run.
-                st.session_state["student_added_message"] = (
-                    f"Student record successfully added for "
-                    f"{name.strip()}! Grade: {new_student['grade']}."
-                )
-                st.session_state["reset_add_student_form"] = True
-
-                # This reruns the page, not the whole project or browser.
-                st.rerun()
 
 
 # ---------- INDIVIDUAL REPORT ----------
@@ -547,9 +495,8 @@ elif page == "Individual Report":
         show_empty_message()
 
     else:
-        # Use student ID as the selection value so repeated names
-        # can still be distinguished.
         student_options = df[["student_id", "name"]].copy()
+
         student_options["choice"] = student_options.apply(
             lambda row: (
                 f'{row["name"]} (ID: {int(row["student_id"])})'
@@ -575,10 +522,8 @@ elif page == "Individual Report":
 
         with a:
             metric_card("TOTAL MARKS", f"{student['total']}/300")
-
         with b:
             metric_card("PERCENTAGE", f"{student['percentage']:.2f}%")
-
         with c:
             metric_card("GRADE", student["grade"])
 
@@ -602,9 +547,10 @@ elif page == "Individual Report":
         )
 
         fig.update_layout(yaxis_range=[0, 100])
-        fig = style_chart(fig)
-
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(
+            style_chart(fig),
+            use_container_width=True
+        )
 
         st.write("**Final Result:**", student["result"])
 
@@ -650,9 +596,10 @@ elif page == "Subject Analysis":
         )
 
         fig.update_layout(yaxis_range=[0, 100])
-        fig = style_chart(fig)
-
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(
+            style_chart(fig),
+            use_container_width=True
+        )
 
 
 # ---------- GRADE DISTRIBUTION ----------
@@ -685,9 +632,10 @@ elif page == "Grade Distribution":
             color_discrete_sequence=["#542B3A"]
         )
 
-        fig = style_chart(fig)
-
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(
+            style_chart(fig),
+            use_container_width=True
+        )
 
         st.dataframe(
             counts,
@@ -722,13 +670,12 @@ elif page == "Reports & Exports":
 
         st.markdown("### Excel Report")
 
-        if st.button("Prepare Excel Report"):
-            report_file = export_excel(df)
+        report_file = export_excel(df)
 
-            with open(report_file, "rb") as file:
-                st.download_button(
-                    "Download Excel Report",
-                    data=file.read(),
-                    file_name="performance_report.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                )
+        with open(report_file, "rb") as file:
+            st.download_button(
+                "Download Excel Report",
+                data=file.read(),
+                file_name="performance_report.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )

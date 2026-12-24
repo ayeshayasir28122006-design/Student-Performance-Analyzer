@@ -1,9 +1,7 @@
-
-import os
 import pandas as pd
-import numpy as np
+import streamlit as st
+from supabase import create_client
 
-FILE_NAME = "students.csv"
 
 COLUMNS = [
     "student_id",
@@ -18,22 +16,31 @@ COLUMNS = [
 ]
 
 
+@st.cache_resource
+def get_supabase_client():
+    return create_client(
+        st.secrets["SUPABASE_URL"],
+        st.secrets["SUPABASE_SECRET_KEY"]
+    )
+
+
 def load_data():
-    if not os.path.exists(FILE_NAME):
+    response = (
+        get_supabase_client()
+        .table("students")
+        .select("*")
+        .order("student_id")
+        .execute()
+    )
+
+    records = response.data or []
+
+    if not records:
         return pd.DataFrame(columns=COLUMNS)
 
-    try:
-        df = pd.read_csv(FILE_NAME)
-        for column in COLUMNS:
-            if column not in df.columns:
-                df[column] = None
-        return df[COLUMNS]
-    except (pd.errors.EmptyDataError, pd.errors.ParserError):
-        return pd.DataFrame(columns=COLUMNS)
+    df = pd.DataFrame(records)
 
-
-def save_data(df):
-    df.to_csv(FILE_NAME, index=False)
+    return df[COLUMNS]
 
 
 def calculate_grade(percentage):
@@ -48,8 +55,8 @@ def calculate_grade(percentage):
     return "F"
 
 
-def create_student(name, english, computer, math, student_id=None):
-    marks = [english, computer, math]
+def create_student(name, english, computer, math):
+    marks = [int(english), int(computer), int(math)]
 
     if not name.strip():
         raise ValueError("Student name cannot be empty.")
@@ -57,30 +64,45 @@ def create_student(name, english, computer, math, student_id=None):
     if any(mark < 0 or mark > 100 for mark in marks):
         raise ValueError("Marks must be between 0 and 100.")
 
-    if student_id is None:
-        df = load_data()
-        student_id = (
-            int(pd.to_numeric(df["student_id"], errors="coerce").max()) + 1
-            if not df.empty and df["student_id"].notna().any()
-            else 1
-        )
-
     total = sum(marks)
     percentage = total / 3
-    grade = calculate_grade(percentage)
-    result = "Pass" if all(mark >= 50 for mark in marks) else "Fail"
 
     return {
-        "student_id": student_id,
         "name": name.strip(),
-        "english": english,
-        "computer": computer,
-        "math": math,
+        "english": marks[0],
+        "computer": marks[1],
+        "math": marks[2],
         "total": total,
         "percentage": round(percentage, 2),
-        "grade": grade,
-        "result": result
+        "grade": calculate_grade(percentage),
+        "result": "Pass" if all(mark >= 50 for mark in marks) else "Fail"
     }
+
+
+def insert_student(name, english, computer, math):
+    student = create_student(name, english, computer, math)
+
+    response = (
+        get_supabase_client()
+        .table("students")
+        .insert(student)
+        .execute()
+    )
+
+    if not response.data:
+        raise Exception("Student could not be added.")
+
+    return response.data[0]
+
+
+def delete_student(student_id):
+    (
+        get_supabase_client()
+        .table("students")
+        .delete()
+        .eq("student_id", int(student_id))
+        .execute()
+    )
 
 
 def get_statistics(df):
@@ -113,32 +135,48 @@ def get_statistics(df):
         "top_student": str(df.loc[top_index, "name"]),
         "lowest_student": str(df.loc[lowest_index, "name"]),
         "median": round(percentages.median(), 2),
-        "standard_deviation": round(percentages.std(), 2) if len(df) > 1 else 0
+        "standard_deviation": round(percentages.std(), 2)
+        if len(df) > 1 else 0
     }
 
 
 def export_excel(df, filename="performance_report.xlsx"):
     with pd.ExcelWriter(filename, engine="openpyxl") as writer:
-        df.to_excel(writer, sheet_name="Student Records", index=False)
+
+        df.to_excel(
+            writer,
+            sheet_name="Student Records",
+            index=False
+        )
 
         stats = get_statistics(df)
+
         summary = pd.DataFrame(
             list(stats.items()),
             columns=["Metric", "Value"]
         )
-        summary.to_excel(writer, sheet_name="Class Summary", index=False)
+
+        summary.to_excel(
+            writer,
+            sheet_name="Class Summary",
+            index=False
+        )
 
         subjects = ["english", "computer", "math"]
+
         subject_data = pd.DataFrame({
             "Subject": subjects,
             "Average Marks": [
-                pd.to_numeric(df[s], errors="coerce").mean()
+                pd.to_numeric(df[subject], errors="coerce").mean()
                 if not df.empty else 0
-                for s in subjects
+                for subject in subjects
             ]
         })
+
         subject_data.to_excel(
-            writer, sheet_name="Subject Analysis", index=False
+            writer,
+            sheet_name="Subject Analysis",
+            index=False
         )
 
     return filename
